@@ -168,7 +168,7 @@ class MiniGit:
 
     def __init__(self, root=None):
         self.root = Path(root if root is not None else Path.cwd()).resolve()
-        self.git_dir = self.root / '.git'
+        self.git_dir = self.root / 'git'
         self.store = ObjectStore(self.git_dir)
         self.initialized = False
         self.user = None
