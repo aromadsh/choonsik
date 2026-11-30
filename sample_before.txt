@@ -1,4 +1,0 @@
-first line
-keep this
-old line
-final line

@@ -1,57 +1,66 @@
-"""Educational in-memory Mini Git. Python 3.10+, standard library only."""
-import shlex
+"""Mini Git: DAG 알고리즘과 Git 형태의 영구 객체 저장 방식을 학습하는 프로그램.
+
+Python 3.10 이상 및 표준 라이브러리만 사용하며 실제 Git 저장소와 호환되지 않습니다.
+"""
 import hashlib
+import json
+import os
+import re
+import shlex
+import tempfile
 import time
+import zlib
 from collections import deque
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
+
+
+class RepositoryError(Exception):
+    """학습용 저장소가 올바르지 않거나 손상되었을 때 발생하는 예외."""
 
 
 @dataclass(frozen=True)
 class Commit:
-    """Immutable commit metadata and its parent hashes."""
+    """변경할 수 없는 커밋 메타데이터 노드이며 부모는 다른 커밋의 SHA-1 해시로 참조합니다."""
     hash: str
     message: str
     author: str
     timestamp: datetime
-    parents: tuple
+    parents: tuple[str, ...]
+    sequence: int = 0
 
 
 def merge_sort(items, key=lambda x: x):
-    """Stable merge sort; O(n log n) average/worst, O(n) extra space."""
+    """안정 병합 정렬: 평균·최악 O(n log n), 추가 메모리 O(n)."""
     items = list(items)
     if len(items) < 2:
         return items
-    mid = len(items) // 2
-    left = merge_sort(items[:mid], key)
-    right = merge_sort(items[mid:], key)
-    result = []
-    i = j = 0
+    middle = len(items) // 2
+    left, right = merge_sort(items[:middle], key), merge_sort(items[middle:], key)
+    result, i, j = [], 0, 0
     while i < len(left) and j < len(right):
         if key(left[i]) <= key(right[j]):
             result.append(left[i]); i += 1
         else:
             result.append(right[j]); j += 1
-    result.extend(left[i:]); result.extend(right[j:])
-    return result
+    return result + left[i:] + right[j:]
 
 
 def insertion_sort(items, key=lambda x: x):
-    """Stable insertion sort; O(n²) average/worst, O(n) best."""
+    """안정 삽입 정렬: 최선 O(n), 평균·최악 O(n²)."""
     items = list(items)
     for i in range(1, len(items)):
-        value = items[i]
-        j = i - 1
-        while j >= 0 and key(items[j]) > key(value):
+        item, j = items[i], i - 1
+        while j >= 0 and key(items[j]) > key(item):
             items[j + 1] = items[j]
             j -= 1
-        items[j + 1] = value
+        items[j + 1] = item
     return items
 
 
 def diff_lines(before, after):
-    """LCS line comparison: '  ' shared, '- ' deleted, '+ ' inserted."""
+    """최장 공통 부분 수열(LCS)을 이용한 줄 단위 비교: 시간·공간 O(N*M). 파일 이력은 추적하지 않습니다."""
     a = Path(before).read_text(encoding='utf-8').splitlines()
     b = Path(after).read_text(encoding='utf-8').splitlines()
     n, m = len(a), len(b)
@@ -75,9 +84,92 @@ def diff_lines(before, after):
     return result
 
 
+def atomic_write(path, data):
+    """임시 파일에 기록한 뒤 기존 파일을 원자적으로 교체합니다."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix='.mini-git-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_name, path)
+    finally:
+        if os.path.exists(temp_name):
+            os.unlink(temp_name)
+
+
+class ObjectStore:
+    """Git 형태의 느슨한 객체 저장 구조를 사용하며 본문 JSON은 Mini Git 전용 형식입니다."""
+    def __init__(self, git_dir):
+        self.git_dir = Path(git_dir)
+        self.objects = self.git_dir / 'objects'
+
+    @staticmethod
+    def encode(kind, payload):
+        """객체 종류·바이트 길이·본문을 결합하며 zlib 압축 전에 해시를 계산합니다."""
+        return f'{kind} {len(payload)}\0'.encode('ascii') + payload
+
+    @staticmethod
+    def valid_hash(value):
+        return bool(re.fullmatch(r'[0-9a-f]{40}', value))
+
+    def object_path(self, object_hash):
+        if not self.valid_hash(object_hash):
+            raise RepositoryError(f'Unknown commit: {object_hash}')
+        return self.objects / object_hash[:2] / object_hash[2:]
+
+    def write(self, kind, payload):
+        raw = self.encode(kind, payload)
+        object_hash = hashlib.sha1(raw).hexdigest()
+        location = self.object_path(object_hash)
+        if location.exists():
+            if self.read(object_hash) != (kind, payload):
+                raise RepositoryError('SHA-1 collision or corrupted object.')
+            return object_hash
+        atomic_write(location, zlib.compress(raw))
+        return object_hash
+
+    def read(self, object_hash):
+        try:
+            raw = zlib.decompress(self.object_path(object_hash).read_bytes())
+            if hashlib.sha1(raw).hexdigest() != object_hash:
+                raise RepositoryError(f'Object hash mismatch: {object_hash}')
+            header, payload = raw.split(b'\0', 1)
+            kind_bytes, size_bytes = header.split(b' ', 1)
+            size = int(size_bytes)
+            if size < 0 or size != len(payload):
+                raise ValueError('Invalid object length')
+            return kind_bytes.decode('ascii'), payload
+        except (OSError, ValueError, zlib.error, UnicodeError) as error:
+            raise RepositoryError(f'Cannot read object {object_hash}: {error}') from error
+
+    def hashes(self):
+        if not self.objects.is_dir():
+            raise RepositoryError('Missing objects directory.')
+        for folder in self.objects.iterdir():
+            if not folder.is_dir() or not re.fullmatch(r'[0-9a-f]{2}', folder.name):
+                continue
+            for item in folder.iterdir():
+                object_hash = folder.name + item.name
+                if item.is_file() and self.valid_hash(object_hash):
+                    yield object_hash
+
+
+def valid_branch(name):
+    """브랜치 이름에서 경로 탐색 공격과 특수 참조 이름을 차단합니다."""
+    return bool(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', name)) and '..' not in name and not name.endswith('.') and not name.endswith('.lock')
+
+
 class MiniGit:
-    """Commit DAG, branch pointers, reverse edges and inverted indexes."""
-    def __init__(self):
+    """저장소 상태, 메모리의 커밋 DAG, 역색인 및 영속성을 관리합니다."""
+    MARKER = 'mini-git-educational-v1'
+
+    def __init__(self, root=None):
+        self.root = Path(root if root is not None else Path.cwd()).resolve()
+        self.git_dir = self.root / '.git'
+        self.store = ObjectStore(self.git_dir)
         self.initialized = False
         self.user = None
         self.commits = {}
@@ -87,21 +179,8 @@ class MiniGit:
         self.author_index = {}
         self.children = {}
         self.counter = 0
-
-    def init(self, user):
-        """Start a fresh session repository with an empty main branch."""
-        self.initialized = True
-        self.user = user
-        self.commits = {}
-        self.branches = {'main': None}
-        self.current_branch = 'main'
-        self.keyword_index = {}
-        self.author_index = {}
-        self.children = {}
-        self.counter = 0
-        print('Initialized repository.')
-        print('Current branch: main')
-        print(f'Current user: {user}')
+        if self.git_dir.exists():
+            self.load()
 
     def ready(self):
         if not self.initialized:
@@ -109,14 +188,128 @@ class MiniGit:
             return False
         return True
 
+    def init(self, user):
+        """.git 저장소를 처음 한 번만 생성하고 기존 저장소는 덮어쓰지 않습니다."""
+        if self.git_dir.exists():
+            print('Repository already exists. INIT refused to protect existing data.')
+            return
+        try:
+            self.store.objects.mkdir(parents=True)
+            heads = self.git_dir / 'refs' / 'heads'
+            heads.mkdir(parents=True)
+            atomic_write(self.git_dir / 'config', json.dumps({'format': self.MARKER, 'user': user}, ensure_ascii=False).encode('utf-8'))
+            atomic_write(self.git_dir / 'HEAD', b'ref: refs/heads/main\n')
+            atomic_write(heads / 'main', b'')
+            self.load()
+        except (OSError, RepositoryError) as error:
+            print(f'Repository error: {error}')
+            return
+        print('Initialized repository.')
+        print('Current branch: main')
+        print(f'Current user: {user}')
+
+    def load(self):
+        """저장된 객체를 읽고 참조와 DAG를 검증한 뒤 역색인을 다시 구성합니다."""
+        try:
+            config = json.loads((self.git_dir / 'config').read_text(encoding='utf-8'))
+            if config.get('format') != self.MARKER or not isinstance(config.get('user'), str):
+                raise RepositoryError('Existing .git is not a Mini Git repository; refusing to modify it.')
+            head = (self.git_dir / 'HEAD').read_text(encoding='utf-8').strip()
+            if not head.startswith('ref: refs/heads/'):
+                raise RepositoryError('Invalid HEAD reference.')
+            active = head[len('ref: refs/heads/'):]
+            if not valid_branch(active):
+                raise RepositoryError('Invalid HEAD branch.')
+            heads_dir = self.git_dir / 'refs' / 'heads'
+            branches = {}
+            for ref in heads_dir.iterdir():
+                if not ref.is_file() or not valid_branch(ref.name):
+                    raise RepositoryError('Invalid branch reference.')
+                value = ref.read_text(encoding='utf-8').strip()
+                if value and not self.store.valid_hash(value):
+                    raise RepositoryError(f'Invalid commit hash in branch {ref.name}')
+                branches[ref.name] = value or None
+            if active not in branches or 'main' not in branches:
+                raise RepositoryError('Missing HEAD/main branch reference.')
+            commits = {}
+            for object_hash in self.store.hashes():
+                kind, payload = self.store.read(object_hash)
+                if kind != 'commit':
+                    raise RepositoryError(f'Unsupported object type: {kind}')
+                obj = json.loads(payload.decode('utf-8'))
+                parents = obj['parents']
+                timestamp = datetime.fromisoformat(obj['timestamp'])
+                sequence = obj['sequence']
+                if (not isinstance(obj['message'], str) or not isinstance(obj['author'], str)
+                        or not isinstance(parents, list) or not all(isinstance(p, str) and self.store.valid_hash(p) for p in parents)
+                        or not isinstance(sequence, int) or isinstance(sequence, bool) or sequence < 1):
+                    raise RepositoryError('Invalid commit metadata.')
+                commits[object_hash] = Commit(object_hash, obj['message'], obj['author'], timestamp, tuple(parents), sequence)
+            children = {h: set() for h in commits}
+            for h, c in commits.items():
+                if h in c.parents or len(c.parents) != len(set(c.parents)):
+                    raise RepositoryError('Invalid commit parent list.')
+                for parent in c.parents:
+                    if parent not in commits:
+                        raise RepositoryError(f'Missing parent object: {parent}')
+                    children[parent].add(h)
+            for branch_name, tip in branches.items():
+                if tip is not None and tip not in commits:
+                    raise RepositoryError(f'Branch {branch_name} points to a missing commit.')
+            # 칸(Kahn) 알고리즘으로 저장된 그래프에 순환이 없는지 검사합니다.
+            degree = {h: len(c.parents) for h, c in commits.items()}
+            queue = deque(h for h, count in degree.items() if count == 0)
+            visited = 0
+            while queue:
+                h = queue.popleft(); visited += 1
+                for child in children[h]:
+                    degree[child] -= 1
+                    if degree[child] == 0:
+                        queue.append(child)
+            if visited != len(commits):
+                raise RepositoryError('Cycle detected in stored commit DAG.')
+            keyword_index, author_index = {}, {}
+            for h, c in commits.items():
+                for word in set(token.lower() for token in c.message.split()):
+                    keyword_index.setdefault(word, set()).add(h)
+                author_index.setdefault(c.author.lower(), set()).add(h)
+            # 모든 검증이 끝난 뒤에만 저장소 상태를 메모리에 반영합니다.
+            self.commits, self.children = commits, children
+            self.branches, self.current_branch = branches, active
+            self.keyword_index, self.author_index = keyword_index, author_index
+            self.user = config['user']
+            self.counter = max((c.sequence for c in commits.values()), default=0)
+            self.initialized = True
+        except RepositoryError:
+            raise
+        except (OSError, ValueError, TypeError, KeyError, UnicodeError, json.JSONDecodeError) as error:
+            raise RepositoryError(f'Invalid Mini Git repository: {error}') from error
+
     def add_commit(self, message, parents):
-        """Make unique session hash; update DAG, branch and posting lists."""
+        """내용 기반 해시 객체를 저장한 다음 브랜치 참조와 메모리를 순서대로 갱신합니다."""
+        for parent in parents:
+            if parent not in self.commits:
+                raise RepositoryError(f'Unknown commit: {parent}')
+        sequence = self.counter + 1
+        timestamp = datetime.now(timezone.utc)
         while True:
-            self.counter += 1
-            h = hashlib.sha256(f'mini-git:{self.counter}'.encode()).hexdigest()[:12]
-            if h not in self.commits:
+            payload = json.dumps({
+                'message': message, 'author': self.user,
+                'timestamp': timestamp.isoformat(), 'parents': list(parents),
+                'sequence': sequence,
+            }, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')
+            raw = self.store.encode('commit', payload)
+            h = hashlib.sha1(raw).hexdigest()
+            if h not in self.commits and not self.store.object_path(h).exists():
                 break
-        c = Commit(h, message, self.user, datetime.now(), tuple(parents))
+            sequence += 1
+        # 브랜치 참조 갱신 시 새 커밋이 이력에 나타납니다.
+        # 도중에 실패해 참조되지 않는 객체가 남아도 기존 브랜치 이력은 유지됩니다.
+        stored = self.store.write('commit', payload)
+        if stored != h:
+            raise RepositoryError('Object hash mismatch on save.')
+        atomic_write(self.git_dir / 'refs' / 'heads' / self.current_branch, (h + '\n').encode('ascii'))
+        c = Commit(h, message, self.user, timestamp, tuple(parents), sequence)
         self.commits[h] = c
         self.children[h] = set()
         for parent in parents:
@@ -125,6 +318,7 @@ class MiniGit:
             self.keyword_index.setdefault(word, set()).add(h)
         self.author_index.setdefault(self.user.lower(), set()).add(h)
         self.branches[self.current_branch] = h
+        self.counter = sequence
         return c
 
     def commit(self, message):
@@ -135,24 +329,27 @@ class MiniGit:
 
     def branch(self, name):
         if not self.ready(): return
+        if not valid_branch(name):
+            print('Invalid args'); return
         if name in self.branches:
-            print(f'Branch already exists: {name}')
-            return
-        self.branches[name] = self.branches[self.current_branch]
+            print(f'Branch already exists: {name}'); return
+        tip = self.branches[self.current_branch]
+        atomic_write(self.git_dir / 'refs' / 'heads' / name, (tip + '\n' if tip else '').encode('ascii'))
+        self.branches[name] = tip
         print(f'Created branch: {name}')
 
     def switch(self, name):
         if not self.ready(): return
         if name not in self.branches:
-            print(f'Unknown branch: {name}')
-            return
+            print(f'Unknown branch: {name}'); return
+        atomic_write(self.git_dir / 'HEAD', f'ref: refs/heads/{name}\n'.encode('ascii'))
         self.current_branch = name
         print(f'Switched to branch: {name}')
 
     def topo(self):
-        """Kahn traversal: always output parents before children."""
+        """칸(Kahn) 위상 정렬로 부모를 먼저 출력하며 동률은 병합 정렬로 사전순 처리합니다."""
         degree = {h: len(c.parents) for h, c in self.commits.items()}
-        queue = merge_sort((h for h, n in degree.items() if n == 0))
+        queue = merge_sort(h for h, count in degree.items() if count == 0)
         result = []
         while queue:
             h = queue.pop(0)
@@ -160,11 +357,12 @@ class MiniGit:
             for child in merge_sort(self.children[h]):
                 degree[child] -= 1
                 if degree[child] == 0:
-                    i = 0
-                    while i < len(queue) and queue[i] < child: i += 1
-                    queue.insert(i, child)
+                    index = 0
+                    while index < len(queue) and queue[index] < child:
+                        index += 1
+                    queue.insert(index, child)
         if len(result) != len(self.commits):
-            raise RuntimeError('Cycle detected')
+            raise RepositoryError('Cycle detected.')
         return result
 
     def log(self, sort_by=None):
@@ -180,23 +378,22 @@ class MiniGit:
         if not values:
             print('No commits.'); return
         for c in values:
-            tags = merge_sort((n for n, h in self.branches.items() if h == c.hash))
-            label = ' [' + ', '.join(tags) + ']' if tags else ''
-            print(f'commit {c.hash} ({c.author}, {c.timestamp:%Y-%m-%d %H:%M:%S}){label}')
+            tags = merge_sort(n for n, tip in self.branches.items() if tip == c.hash)
+            suffix = ' [' + ', '.join(tags) + ']' if tags else ''
+            print(f'commit {c.hash} ({c.author}, {c.timestamp:%Y-%m-%d %H:%M:%S}){suffix}')
             print(c.message)
 
     def neighbors(self, h):
-        """Parent and child edges as an undirected set."""
+        """PATH 탐색 시 부모와 자식의 연결을 무방향 간선으로 취급합니다."""
         return merge_sort(set(self.commits[h].parents) | self.children[h])
 
     def path(self, start, end):
-        """BFS, sorted neighbors ensure lexicographically smallest shortest path."""
+        """이웃을 사전순으로 방문하는 BFS로 최단 경로 중 사전순 최소 경로를 찾습니다."""
         if not self.ready(): return
         for h in (start, end):
             if h not in self.commits:
                 print(f'Unknown commit: {h}'); return
-        queue = deque([start])
-        previous = {start: None}
+        queue = deque([start]); previous = {start: None}
         while queue:
             h = queue.popleft()
             if h == end: break
@@ -206,8 +403,7 @@ class MiniGit:
                     queue.append(nxt)
         if end not in previous:
             print('No path'); return
-        route = []
-        h = end
+        route, h = [], end
         while h is not None:
             route.append(h)
             h = previous[h]
@@ -215,12 +411,11 @@ class MiniGit:
         print('Path: ' + ' -> '.join(route))
 
     def ancestors(self, h):
-        """DFS over parent references; each ancestor visited once."""
+        """부모 간선을 반복형 DFS로 탐색하며 각 조상을 한 번만 방문합니다."""
         if not self.ready(): return
         if h not in self.commits:
             print(f'Unknown commit: {h}'); return
-        seen = set()
-        stack = list(self.commits[h].parents)
+        seen, stack = set(), list(self.commits[h].parents)
         while stack:
             node = stack.pop()
             if node in seen: continue
@@ -231,7 +426,7 @@ class MiniGit:
             print(f'- {node}: {self.commits[node].message}')
 
     def search(self, query, author=False):
-        """Index-only keyword and author lookup; multiword keywords use AND."""
+        """키워드·작성자 역색인으로 검색하며 여러 단어는 모두 포함하는 AND 조건으로 처리합니다."""
         if not self.ready(): return
         if author:
             candidates = self.author_index.get(query.lower(), set())
@@ -240,20 +435,19 @@ class MiniGit:
             candidates = set(self.keyword_index.get(words[0], set())) if words else set()
             for word in words[1:]:
                 candidates.intersection_update(self.keyword_index.get(word, set()))
-        matches = merge_sort((self.commits[h] for h in candidates), lambda c: (c.timestamp, c.hash))
-        print(f'Found {len(matches)} commit(s):')
-        for c in matches:
+        values = merge_sort((self.commits[h] for h in candidates), lambda c: (c.timestamp, c.hash))
+        print(f'Found {len(values)} commit(s):')
+        for c in values:
             print(f'- {c.hash} ({c.author}): {c.message}')
 
     def merge(self, name):
-        """Bonus: metadata-only 2-parent merge; no file conflict resolution."""
+        """보너스 기능: 부모가 두 개인 병합 커밋을 생성하며 파일 충돌은 해결하지 않습니다."""
         if not self.ready(): return
         if name not in self.branches:
             print(f'Unknown branch: {name}'); return
         if name == self.current_branch:
             print('Cannot merge a branch into itself.'); return
-        a = self.branches[self.current_branch]
-        b = self.branches[name]
+        a, b = self.branches[self.current_branch], self.branches[name]
         if a is None or b is None:
             print('Cannot merge an empty branch.'); return
         if a == b:
@@ -270,26 +464,44 @@ class MiniGit:
         c = self.add_commit(message, (a, b))
         print(f'[{self.current_branch} {c.hash}] {message}')
 
+    def cat_file(self, object_hash):
+        """추가 학습용 명령어: zlib으로 압축된 객체 내용을 확인합니다."""
+        if not self.ready(): return
+        if object_hash not in self.commits:
+            print(f'Unknown commit: {object_hash}'); return
+        kind, payload = self.store.read(object_hash)
+        print(f'Object: {object_hash} ({kind})')
+        obj = json.loads(payload.decode('utf-8'))
+        for name in ('author', 'timestamp', 'message', 'parents', 'sequence'):
+            print(f'{name}: {obj[name]}')
+
+    def show_head(self):
+        """추가 학습용 명령어: 현재 HEAD와 브랜치 참조를 출력합니다."""
+        if not self.ready(): return
+        print(f'HEAD -> refs/heads/{self.current_branch}')
+        print(f'Commit: {self.branches[self.current_branch] or "(none)"}')
+
 
 def benchmark():
-    """Bonus: runtime comparison on deterministic reverse-order input."""
+    """같은 역순 데이터를 대상으로 파일 입출력을 제외한 메모리 정렬 시간을 비교합니다."""
     print('N | Merge(ms) | Insertion(ms) | Equal')
     for n in (100, 500, 1000, 2000):
         data = list(range(n, 0, -1))
-        start = time.perf_counter()
-        a = merge_sort(data)
+        start = time.perf_counter(); a = merge_sort(data)
         merge_ms = (time.perf_counter() - start) * 1000
-        start = time.perf_counter()
-        b = insertion_sort(data)
-        insert_ms = (time.perf_counter() - start) * 1000
-        print(f'{n} | {merge_ms:.3f} | {insert_ms:.3f} | {a == b}')
+        start = time.perf_counter(); b = insertion_sort(data)
+        insertion_ms = (time.perf_counter() - start) * 1000
+        print(f'{n} | {merge_ms:.3f} | {insertion_ms:.3f} | {a == b}')
 
 
-COMMANDS = {'INIT', 'BRANCH', 'SWITCH', 'COMMIT', 'LOG', 'PATH', 'ANCESTORS', 'SEARCH', 'DIFF', 'MERGE', 'BENCHMARK', 'HELP'}
+COMMANDS = {
+    'INIT', 'BRANCH', 'SWITCH', 'COMMIT', 'LOG', 'PATH', 'ANCESTORS',
+    'SEARCH', 'DIFF', 'MERGE', 'BENCHMARK', 'CAT-FILE', 'SHOW-HEAD', 'HELP'
+}
 
 
 def parse_command(line):
-    """Use shlex for quoted args; case-insensitive command verbs."""
+    """따옴표로 묶인 인자를 처리하고 명령어 이름만 대문자로 정규화합니다."""
     try:
         parts = shlex.split(line)
     except ValueError:
@@ -299,10 +511,10 @@ def parse_command(line):
 
 
 def execute_command(git, command, args):
-    """Validate arguments and dispatch all mandatory/bonus commands."""
+    """CLI 인자 문법을 검증하고 각 명령어의 처리 함수를 호출합니다."""
     if command not in COMMANDS:
         print(f'Unknown command: {command}'); return
-    if command in {'INIT', 'BRANCH', 'SWITCH', 'COMMIT', 'ANCESTORS', 'MERGE'}:
+    if command in {'INIT', 'BRANCH', 'SWITCH', 'COMMIT', 'ANCESTORS', 'MERGE', 'CAT-FILE'}:
         if len(args) != 1 or not args[0].strip():
             print('Invalid args'); return
     elif command in {'PATH', 'DIFF'}:
@@ -320,40 +532,47 @@ def execute_command(git, command, args):
             print('Invalid args'); return
     elif args:
         print('Invalid args'); return
-
-    if command == 'INIT': git.init(args[0])
-    elif command == 'BRANCH': git.branch(args[0])
-    elif command == 'SWITCH': git.switch(args[0])
-    elif command == 'COMMIT': git.commit(args[0])
-    elif command == 'LOG': git.log(args[0].split('=', 1)[1].lower() if args else None)
-    elif command == 'PATH': git.path(*args)
-    elif command == 'ANCESTORS': git.ancestors(args[0])
-    elif command == 'SEARCH':
-        if args[0].lower().startswith('--author='):
-            git.search(args[0].split('=', 1)[1], author=True)
-        else:
-            git.search(args[0])
-    elif command == 'MERGE': git.merge(args[0])
-    elif command == 'DIFF':
-        try:
+    try:
+        if command == 'INIT': git.init(args[0])
+        elif command == 'BRANCH': git.branch(args[0])
+        elif command == 'SWITCH': git.switch(args[0])
+        elif command == 'COMMIT': git.commit(args[0])
+        elif command == 'LOG': git.log(args[0].split('=', 1)[1].lower() if args else None)
+        elif command == 'PATH': git.path(*args)
+        elif command == 'ANCESTORS': git.ancestors(args[0])
+        elif command == 'SEARCH':
+            if args[0].lower().startswith('--author='):
+                git.search(args[0].split('=', 1)[1], author=True)
+            else:
+                git.search(args[0])
+        elif command == 'MERGE': git.merge(args[0])
+        elif command == 'CAT-FILE': git.cat_file(args[0])
+        elif command == 'SHOW-HEAD': git.show_head()
+        elif command == 'DIFF':
             lines = diff_lines(*args)
-        except (OSError, UnicodeError) as exc:
-            print(f'Diff error: {exc}'); return
-        print("Diff ('  ' unchanged, '- ' removed, '+ ' added):")
-        for line in lines: print(line)
-    elif command == 'BENCHMARK': benchmark()
-    elif command == 'HELP':
-        print('INIT <user> | BRANCH <name> | SWITCH <name> | COMMIT <message>')
-        print('LOG [--sort-by=date|author] | PATH <hash1> <hash2> | ANCESTORS <hash>')
-        print('SEARCH <keyword> | SEARCH --author=<name>')
-        print('DIFF <file1> <file2> | MERGE <branch> | BENCHMARK | HELP | EXIT/QUIT')
-        print('Quote arguments containing spaces, e.g. COMMIT "Add login feature"')
+            print("Diff ('  ' unchanged, '- ' removed, '+ ' added):")
+            for line in lines: print(line)
+        elif command == 'BENCHMARK': benchmark()
+        elif command == 'HELP':
+            print('INIT <user> | BRANCH <name> | SWITCH <name> | COMMIT <message>')
+            print('LOG [--sort-by=date|author] | PATH <hash1> <hash2> | ANCESTORS <hash>')
+            print('SEARCH <keyword> | SEARCH --author=<name>')
+            print('DIFF <file1> <file2> | MERGE <branch> | BENCHMARK')
+            print('CAT-FILE <hash> | SHOW-HEAD | HELP | EXIT/QUIT')
+    except (RepositoryError, OSError, UnicodeError, json.JSONDecodeError) as error:
+        print(f'Repository error: {error}' if not isinstance(error, OSError) else f'File error: {error}')
 
 
 def main():
-    """Interactive read/evaluate/print loop with persistent session state."""
-    git = MiniGit()
-    print('Welcome to Mini Git! Type HELP for commands; EXIT or QUIT to close.')
+    """REPL을 실행하며 재시작 시 현재 작업 디렉토리의 .git을 복원합니다."""
+    try:
+        git = MiniGit()
+    except RepositoryError as error:
+        print(f'Repository error: {error}')
+        return
+    print('Welcome to Mini Git! Type HELP for commands; EXIT/QUIT to close.')
+    if git.initialized:
+        print(f'Restored repository: {git.current_branch} ({len(git.commits)} commit(s))')
     while True:
         try:
             line = input('mini-git> ')
