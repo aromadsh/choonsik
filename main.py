@@ -14,16 +14,15 @@ from pathlib import Path
 
 
 
-# ============================================================================
-# 1. 공통 자료구조 및 오류 정의 (기본 과제/공통)
-# ============================================================================
-class RepositoryError(Exception):
-    """학습용 저장소가 올바르지 않거나 손상되었을 때 발생하는 예외."""
 
+""" 1. 공통 자료구조 및 오류 정의 (기본 과제/공통)"""
+class RepositoryError(Exception):
+    # 학습용 저장소가 올바르지 않거나 손상되었을 때 발생하는 예외.
+    pass
 
 @dataclass(frozen=True)
 class Commit:
-    """변경할 수 없는 커밋 메타데이터 노드이며 부모는 다른 커밋의 SHA-1 해시로 참조합니다."""
+    # 변경할 수 없는 커밋 메타데이터 노드이며 부모는 다른 커밋의 SHA-1 해시로 참조합니다.
     hash: str
     message: str
     author: str
@@ -32,13 +31,11 @@ class Commit:
     sequence: int = 0
 
 
+""" 2. 기본 과제: 병합 정렬 """
 
-# ============================================================================
-# 2. 기본 과제: 병합 정렬 (표준 정렬 API 사용 금지)
-# ============================================================================
 # [기본 과제: LOG의 날짜·작성자 정렬]
 def merge_sort(items, key=lambda x: x):
-    """안정 병합 정렬: 평균·최악 O(n log n), 추가 메모리 O(n)."""
+    # 안정 병합 정렬: 평균·최악 O(n log n), 추가 메모리 O(n).
     items = list(items)
     if len(items) < 2:
         return items
@@ -54,9 +51,8 @@ def merge_sort(items, key=lambda x: x):
 
 
 
-# ============================================================================
-# 3. 보너스 과제: 삽입 정렬 및 줄 단위 DIFF 알고리즘
-# ============================================================================
+""" 3. 보너스 과제: 삽입 정렬 및 줄 단위 DIFF 알고리즘"""
+
 # [보너스 과제: BENCHMARK 비교 정렬]
 def insertion_sort(items, key=lambda x: x):
     """안정 삽입 정렬: 최선 O(n), 평균·최악 O(n²)."""
@@ -72,7 +68,7 @@ def insertion_sort(items, key=lambda x: x):
 
 # [보너스 과제: DIFF]
 def diff_lines(before, after):
-    """최장 공통 부분 수열(LCS)을 이용한 줄 단위 비교: 시간·공간 O(N*M). 파일 이력은 추적하지 않습니다."""
+    # 최장 공통 부분 수열(LCS)을 이용한 줄 단위 비교: 시간·공간 O(N*M). 파일 이력은 추적하지 않습니다.
     a = Path(before).read_text(encoding='utf-8').splitlines()
     b = Path(after).read_text(encoding='utf-8').splitlines()
     n, m = len(a), len(b)
@@ -97,11 +93,10 @@ def diff_lines(before, after):
 
 
 
-# ============================================================================
-# 4. 추가 기능: 영속성 파일 처리, 객체 저장 및 SHA-1/zlib
-# ============================================================================
+
+""" 4. 추가 기능: 영속성 파일 처리, 객체 저장 및 SHA-1/zlib"""
 def atomic_write(path, data):
-    """임시 파일에 기록한 뒤 기존 파일을 원자적으로 교체합니다."""
+    # 임시 파일에 기록한 뒤 기존 파일을 원자적으로 교체합니다.
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix='.mini-git-', dir=path.parent)
@@ -117,7 +112,7 @@ def atomic_write(path, data):
 
 
 class ObjectStore:
-    """Git 형태의 느슨한 객체 저장 구조를 사용하며 본문 JSON은 Mini Git 전용 형식입니다."""
+    # Git 형태의 느슨한 객체 저장 구조를 사용하며 본문 JSON은 Mini Git 전용 형식입니다.
     def __init__(self, git_dir):
         """객체 저장 폴더의 경로를 설정합니다."""
         self.git_dir = Path(git_dir)
@@ -125,22 +120,22 @@ class ObjectStore:
 
     @staticmethod
     def encode(kind, payload):
-        """객체 종류·바이트 길이·본문을 결합하며 zlib 압축 전에 해시를 계산합니다."""
+        # 객체 종류·바이트 길이·본문을 결합하며 zlib 압축 전에 해시를 계산합니다.
         return f'{kind} {len(payload)}\0'.encode('ascii') + payload
 
     @staticmethod
     def valid_hash(value):
-        """SHA-1 해시가 40자리 소문자 16진수인지 검사합니다."""
+        # SHA-1 해시가 40자리 소문자 16진수인지 검사합니다.
         return bool(re.fullmatch(r'[0-9a-f]{40}', value))
 
     def object_path(self, object_hash):
-        """SHA-1 앞 두 자리로 하위 폴더를 만드는 객체 경로를 반환합니다."""
+        # SHA-1 앞 두 자리로 하위 폴더를 만드는 객체 경로를 반환합니다.
         if not self.valid_hash(object_hash):
             raise RepositoryError(f'Unknown commit: {object_hash}')
         return self.objects / object_hash[:2] / object_hash[2:]
 
     def write(self, kind, payload):
-        """커밋 데이터를 SHA-1 해시로 식별하고 zlib으로 압축해 저장합니다."""
+        # 커밋 데이터를 SHA-1 해시로 식별하고 zlib으로 압축해 저장합니다.
         raw = self.encode(kind, payload)
         object_hash = hashlib.sha1(raw).hexdigest()
         location = self.object_path(object_hash)
@@ -152,7 +147,7 @@ class ObjectStore:
         return object_hash
 
     def read(self, object_hash):
-        """zlib 압축을 풀고 SHA-1과 객체 길이를 검증해 원본을 반환합니다."""
+        # zlib 압축을 풀고 SHA-1과 객체 길이를 검증해 원본을 반환합니다.
         try:
             raw = zlib.decompress(self.object_path(object_hash).read_bytes())
             if hashlib.sha1(raw).hexdigest() != object_hash:
@@ -167,7 +162,7 @@ class ObjectStore:
             raise RepositoryError(f'Cannot read object {object_hash}: {error}') from error
 
     def hashes(self):
-        """객체 폴더를 순회하여 저장된 40자리 SHA-1 해시를 생성합니다."""
+        # 객체 폴더를 순회하여 저장된 40자리 SHA-1 해시를 생성합니다.
         if not self.objects.is_dir():
             raise RepositoryError('Missing objects directory.')
         for folder in self.objects.iterdir():
@@ -180,21 +175,18 @@ class ObjectStore:
 
 
 def valid_branch(name):
-    """브랜치 이름에서 경로 탐색 공격과 특수 참조 이름을 차단합니다."""
+    # 브랜치 이름에서 경로 탐색 공격과 특수 참조 이름을 차단합니다.
     return bool(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', name)) and '..' not in name and not name.endswith('.') and not name.endswith('.lock')
 
 
-
-# ============================================================================
 # 5. MiniGit: 기본 과제와 보너스·확장 기능 통합 저장소 클래스
-#    메서드마다 [기본 과제], [보너스 과제], [추가 기능] 표기
-# ============================================================================
+
 class MiniGit:
-    """저장소 상태, 메모리의 커밋 DAG, 역색인 및 영속성을 관리합니다."""
+    # 저장소 상태, 메모리의 커밋 DAG, 역색인 및 영속성을 관리합니다.
     MARKER = 'mini-git-educational-v1'
 
     def __init__(self, root=None):
-        """저장소 상태를 초기화하고 저장소가 있으면 파일에서 복원합니다."""
+        # 저장소 상태를 초기화하고 저장소가 있으면 파일에서 복원합니다.
         self.root = Path(root if root is not None else Path.cwd()).resolve()
         self.git_dir = self.root / 'git'
         self.store = ObjectStore(self.git_dir)
@@ -212,7 +204,7 @@ class MiniGit:
 
     # [공통]
     def ready(self):
-        """INIT 실행 여부를 확인하고 미초기화 상태라면 안내합니다."""
+        # INIT 실행 여부를 확인하고 미초기화 상태라면 안내합니다.
         if not self.initialized:
             print('Repository not initialized.')
             return False
@@ -241,7 +233,7 @@ class MiniGit:
 
     # [추가 기능]
     def load(self):
-        """저장된 객체를 읽고 참조와 DAG를 검증한 뒤 역색인을 다시 구성합니다."""
+        # 저장된 객체를 읽고 참조와 DAG를 검증한 뒤 역색인을 다시 구성합니다.
         try:
             config = json.loads((self.git_dir / 'config').read_text(encoding='utf-8'))
             if config.get('format') != self.MARKER or not isinstance(config.get('user'), str):
@@ -319,7 +311,7 @@ class MiniGit:
 
     # [기본 과제]
     def add_commit(self, message, parents):
-        """내용 기반 해시 객체를 저장한 다음 브랜치 참조와 메모리를 순서대로 갱신합니다."""
+        # 내용 기반 해시 객체를 저장한 다음 브랜치 참조와 메모리를 순서대로 갱신합니다.
         for parent in parents:
             if parent not in self.commits:
                 raise RepositoryError(f'Unknown commit: {parent}')
@@ -345,10 +337,13 @@ class MiniGit:
         c = Commit(h, message, self.user, timestamp, tuple(parents), sequence)
         self.commits[h] = c
         self.children[h] = set()
+
         for parent in parents:
             self.children[parent].add(h)
+
         for word in set(token.lower() for token in message.split()):
             self.keyword_index.setdefault(word, set()).add(h)
+
         self.author_index.setdefault(self.user.lower(), set()).add(h)
         self.branches[self.current_branch] = h
         self.counter = sequence
@@ -356,7 +351,7 @@ class MiniGit:
 
     # [기본 과제]
     def commit(self, message):
-        """현재 브랜치의 최신 커밋을 부모로 새 커밋을 생성합니다."""
+        # 현재 브랜치의 최신 커밋을 부모로 새 커밋을 생성합니다.
         if not self.ready(): return
         head = self.branches[self.current_branch]
         c = self.add_commit(message, () if head is None else (head,))
@@ -364,7 +359,7 @@ class MiniGit:
 
     # [기본 과제]
     def branch(self, name):
-        """현재 커밋을 가리키는 브랜치를 추가하고 참조 파일을 생성합니다."""
+        # 현재 커밋을 가리키는 브랜치를 추가하고 참조 파일을 생성합니다.
         if not self.ready(): return
         if not valid_branch(name):
             print('Invalid args'); return
@@ -377,7 +372,7 @@ class MiniGit:
 
     # [기본 과제]
     def switch(self, name):
-        """HEAD가 가리키는 브랜치를 변경하고 파일에 반영합니다."""
+        # HEAD가 가리키는 브랜치를 변경하고 파일에 반영합니다.
         if not self.ready(): return
         if name not in self.branches:
             print(f'Unknown branch: {name}'); return
@@ -387,7 +382,7 @@ class MiniGit:
 
     # [기본 과제]
     def topo(self):
-        """칸(Kahn) 위상 정렬로 부모를 먼저 출력하며 동률은 병합 정렬로 사전순 처리합니다."""
+        # 칸(Kahn) 위상 정렬로 부모를 먼저 출력하며 동률은 병합 정렬로 사전순 처리합니다.
         degree = {h: len(c.parents) for h, c in self.commits.items()}
         queue = merge_sort(h for h, count in degree.items() if count == 0)
         result = []
@@ -407,7 +402,7 @@ class MiniGit:
 
     # [기본 과제]
     def log(self, sort_by=None):
-        """기본은 부모 우선 출력, 옵션 사용 시 날짜·작성자 기준으로 정렬합니다."""
+        # 기본은 부모 우선 출력, 옵션 사용 시 날짜·작성자 기준으로 정렬합니다.
         if not self.ready(): return
         if sort_by is None:
             values = self.topo()
@@ -427,12 +422,12 @@ class MiniGit:
 
     # [기본 과제]
     def neighbors(self, h):
-        """PATH 탐색 시 부모와 자식의 연결을 무방향 간선으로 취급합니다."""
+        # PATH 탐색 시 부모와 자식의 연결을 무방향 간선으로 취급합니다.
         return merge_sort(set(self.commits[h].parents) | self.children[h])
 
     # [기본 과제]
     def path(self, start, end):
-        """이웃을 사전순으로 방문하는 BFS로 최단 경로 중 사전순 최소 경로를 찾습니다."""
+        # 이웃을 사전순으로 방문하는 BFS로 최단 경로 중 사전순 최소 경로를 찾습니다.
         if not self.ready(): return
         for h in (start, end):
             if h not in self.commits:
@@ -456,7 +451,7 @@ class MiniGit:
 
     # [기본 과제]
     def ancestors(self, h):
-        """부모 간선을 반복형 DFS로 탐색하며 각 조상을 한 번만 방문합니다."""
+        # 부모 간선을 반복형 DFS로 탐색하며 각 조상을 한 번만 방문합니다.
         if not self.ready(): return
         if h not in self.commits:
             print(f'Unknown commit: {h}'); return
@@ -472,7 +467,7 @@ class MiniGit:
 
     # [기본 과제]
     def search(self, query, author=False):
-        """키워드·작성자 역색인으로 검색하며 여러 단어는 모두 포함하는 AND 조건으로 처리합니다."""
+        # 키워드·작성자 역색인으로 검색하며 여러 단어는 모두 포함하는 AND 조건으로 처리합니다.
         if not self.ready(): return
         if author:
             candidates = self.author_index.get(query.lower(), set())
@@ -488,7 +483,7 @@ class MiniGit:
 
     # [보너스 과제]
     def merge(self, name):
-        """보너스 기능: 부모가 두 개인 병합 커밋을 생성하며 파일 충돌은 해결하지 않습니다."""
+        # 보너스 기능: 부모가 두 개인 병합 커밋을 생성하며 파일 충돌은 해결하지 않습니다.
         if not self.ready(): return
         if name not in self.branches:
             print(f'Unknown branch: {name}'); return
@@ -513,7 +508,7 @@ class MiniGit:
 
     # [추가 기능]
     def cat_file(self, object_hash):
-        """추가 학습용 명령어: zlib으로 압축된 객체 내용을 확인합니다."""
+        # 추가 학습용 명령어: zlib으로 압축된 객체 내용을 확인합니다.
         if not self.ready(): return
         if object_hash not in self.commits:
             print(f'Unknown commit: {object_hash}'); return
@@ -525,19 +520,17 @@ class MiniGit:
 
     # [추가 기능]
     def show_head(self):
-        """추가 학습용 명령어: 현재 HEAD와 브랜치 참조를 출력합니다."""
+        # 추가 학습용 명령어: 현재 HEAD와 브랜치 참조를 출력합니다.
         if not self.ready(): return
         print(f'HEAD -> refs/heads/{self.current_branch}')
         print(f'Commit: {self.branches[self.current_branch] or "(none)"}')
 
 
-
-# ============================================================================
 # 6. 보너스 과제: 정렬 알고리즘 성능 비교
-# ============================================================================
+
 # [보너스 과제: 정렬 실행 시간 비교]
 def benchmark():
-    """같은 역순 데이터를 대상으로 파일 입출력을 제외한 메모리 정렬 시간을 비교합니다."""
+    # 같은 역순 데이터를 대상으로 파일 입출력을 제외한 메모리 정렬 시간을 비교합니다.
     print('N | Merge(ms) | Insertion(ms) | Equal')
     for n in (100, 500, 1000, 2000):
         data = list(range(n, 0, -1))
@@ -548,10 +541,8 @@ def benchmark():
         print(f'{n} | {merge_ms:.3f} | {insertion_ms:.3f} | {a == b}')
 
 
-
-# ============================================================================
 # 7. CLI 공통: 기본·보너스·확장 명령어를 REPL에서 실행
-# ============================================================================
+
 COMMANDS = {
     'INIT', 'BRANCH', 'SWITCH', 'COMMIT', 'LOG', 'PATH', 'ANCESTORS',
     'SEARCH', 'DIFF', 'MERGE', 'BENCHMARK', 'CAT-FILE', 'SHOW-HEAD', 'HELP'
@@ -559,7 +550,7 @@ COMMANDS = {
 
 
 def parse_command(line):
-    """따옴표로 묶인 인자를 처리하고 명령어 이름만 대문자로 정규화합니다."""
+    # 따옴표로 묶인 인자를 처리하고 명령어 이름만 대문자로 정규화합니다.
     try:
         parts = shlex.split(line)
     except ValueError:
@@ -569,7 +560,7 @@ def parse_command(line):
 
 
 def execute_command(git, command, args):
-    """CLI 인자 문법을 검증하고 각 명령어의 처리 함수를 호출합니다."""
+    # CLI 인자 문법을 검증하고 각 명령어의 처리 함수를 호출합니다.
     if command not in COMMANDS:
         print(f'Unknown command: {command}'); return
     if command in {'INIT', 'BRANCH', 'SWITCH', 'COMMIT', 'ANCESTORS', 'MERGE', 'CAT-FILE'}:
@@ -622,7 +613,7 @@ def execute_command(git, command, args):
 
 
 def main():
-    """REPL을 실행하며 재시작 시 현재 작업 디렉토리의 git/을 복원합니다."""
+    # REPL을 실행하며 재시작 시 현재 작업 디렉토리의 git/을 복원합니다.
     try:
         git = MiniGit()
     except RepositoryError as error:
