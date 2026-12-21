@@ -50,7 +50,7 @@ def main():
     parser.add_argument("--safe-mode", "-safe-mode", action=argparse.BooleanOptionalAction, default=True)
 
     args = parser.parse_args()
-    if not 0 <= args.temperature <= 1:
+    if not 0 <= args.temperature <= 2:
         parser.error("temperature는 0~1 사이의 값이어야 합니다.")
         
     # 명령어에 따라 최대 출력 토큰 기본값 설정

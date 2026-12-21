@@ -60,7 +60,9 @@ class PromptBuilder:
 
 # AI REST API 연동
 class AIClient:
+
     API_URL = "https://copa.codyssey.kr/v1/messages"
+
 
     def __init__(self, model, temperature, max_tokens):
         self.model = model
@@ -79,6 +81,7 @@ class AIClient:
             "anthropic-version": "2023-06-01",
             "content-type": "application/json"
         }
+
         payload = {
             "model": self.model,
             "temperature": self.temperature,
@@ -121,6 +124,7 @@ class AIClient:
         # Anthropic 응답의 텍스트 블록을 JSON 객체로 변환
         try:
             data = response.json()
+
             if data.get("stop_reason") == "max_tokens":
                 raise RuntimeError(
                     "응답이 중단되었습니다. --max-tokens 값을 늘려주세요."
@@ -129,6 +133,7 @@ class AIClient:
                 block["text"] for block in data["content"]
                 if block["type"] == "text"
             )
+
             result = json.loads(text)
             if not isinstance(result, dict):
                 raise RuntimeError("AI 응답이 JSON 객체가 아닙니다.")

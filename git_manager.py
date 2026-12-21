@@ -38,7 +38,12 @@ class GitCollector:
 # 안전 모드 및 민감정보 마스킹
 def mask_sensitive(text, enabled=True):
     # 현재 사용 중인 API Key는 항상 마스킹
-    api_key = os.getenv("AI_API_KEY")
+
+#============================================================================= 
+    # api_key = os.getenv("AI_API_KEY")
+    api_key = os.getenv("OPEN_AI_API_KEY")
+#============================================================================= 
+
     if api_key:
         text = text.replace(api_key, "[REDACTED]")
 
