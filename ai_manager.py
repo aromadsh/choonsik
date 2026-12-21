@@ -139,7 +139,7 @@ class AIClient:
                 raise RuntimeError("AI 응답이 JSON 객체가 아닙니다.")
             return result
         except (ValueError, KeyError, TypeError, AttributeError):
-            raise RuntimeError("AI 응답 형식이 올바르지 않습니다.")
+                raise RuntimeError("AI 응답 형식이 올바르지 않습니다.")
 
 
 # AI 출력 검증 및 후처리
