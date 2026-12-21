@@ -2,7 +2,8 @@
 개발 언어: Python
 주요 기능: 커밋 메시지 자동 생성
 AI 모델: Claude Sonnet
-작성자: 김아무개
-사용자 로그인 기능 추가
-비밀번호 유효성 검증 기능 추가
-로그인 실패 시 오류 메시지 출력
+PROJECT_NAME = "AI Git Generator"
+USER_EMAIL = "test@example.com"
+API_KEY = "FAKE_TEST_KEY_123456789"
+PASSWORD = "FAKE_PASSWORD_1234"
+VERSION = "1.0.0"
