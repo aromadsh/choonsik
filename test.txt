@@ -1,4 +1,4 @@
 프로젝트명: AI Git Generator
 개발 언어: Python
 주요 기능: 커밋 메시지 자동 생성
-AI 모델: Claude Sonnet 
+AI 모델: Claude Sonnet
