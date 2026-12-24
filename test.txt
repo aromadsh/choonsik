@@ -4,6 +4,6 @@
 AI 모델: Claude Sonnet
 PROJECT_NAME = "AI Git Generator"
 USER_EMAIL = "test@example.com"
-API_KEY = "FAKE_TEST_KEY_123456789"
+API_KEY = "sk-cody-live-I5bqNulfLHTchsFPB3BQpYjPmOAQIYhExm1UP-f_gA4"
 PASSWORD = "FAKE_PASSWORD_1234"
 alskej;laksjdf;lkejf

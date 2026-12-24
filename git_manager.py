@@ -38,6 +38,10 @@ class GitCollector:
 # 안전 모드 및 민감정보 마스킹
 def mask_sensitive(text, enabled=True, report=None):
 
+    # 안전 모드 비활성화 시 즉시 반환
+    if not enabled:
+        return text
+
     # 마스킹 건수 기록
     def record(name, count):
         if report is not None and count > 0:
@@ -50,9 +54,6 @@ def mask_sensitive(text, enabled=True, report=None):
         count = text.count(api_key)
         text = text.replace(api_key, "[REDACTED]")
         record("AI_API_KEY --> [REDACTED]", count)
-
-    if not enabled:
-        return text
 
     # 이메일 마스킹
     text, count = re.subn(
