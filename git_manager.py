@@ -36,29 +36,41 @@ class GitCollector:
 
 
 # 안전 모드 및 민감정보 마스킹
-def mask_sensitive(text, enabled=True):
-    # 현재 사용 중인 API Key는 항상 마스킹
+def mask_sensitive(text, enabled=True, report=None):
 
-#============================================================================= 
-    # api_key = os.getenv("AI_API_KEY")
-    api_key = os.getenv("OPEN_AI_API_KEY")
-#============================================================================= 
+    # 마스킹 건수 기록
+    def record(name, count):
+        if report is not None and count > 0:
+            report[name] = report.get(name, 0) + count
+
+    # 현재 사용 중인 API Key는 항상 마스킹
+    api_key = os.getenv("AI_API_KEY")
 
     if api_key:
+        count = text.count(api_key)
         text = text.replace(api_key, "[REDACTED]")
+        record("AI_API_KEY --> [REDACTED]", count)
 
     if not enabled:
         return text
 
     # 이메일 마스킹
-    text = re.sub(
+    text, count = re.subn(
         r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}",
         "[REDACTED_EMAIL]", text
     )
+
+    record("EMAIL --> [REDACTED_EMAIL]", count)
+
     # API Key, 비밀번호, 토큰 등의 값 마스킹
+    def replace_secret(match):
+        name = match.group(2).upper()
+        record(f"{name} --> [REDACTED]", 1)
+        return match.group(1) + "[REDACTED]"
+    
     text = re.sub(
-        r'(?i)((?:api[_-]?key|password|secret|token)'
+        r'(?i)((api[_-]?key|password|secret|token)'
         r'["\']?\s*[:=]\s*)[^\r\n]+',
-        r"\1[REDACTED]", text
+        replace_secret, text
     )
     return text

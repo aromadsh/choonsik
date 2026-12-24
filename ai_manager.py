@@ -8,7 +8,7 @@ from git_manager import mask_sensitive
 
 # AI 프롬프트 생성
 class PromptBuilder:
-    def build(self, command, status, diff, context="", safe_mode=True):
+    def build(self, command, status, diff, context="", safe_mode=True, report=None):
         system_prompt = """
                         당신은 Git 변경 사항을 분석하는 개발 보조 AI입니다.
                         다음 규칙을 준수하세요.
@@ -51,9 +51,9 @@ class PromptBuilder:
                         """
         user_prompt = json.dumps({
             "instruction": instruction,
-            "context": mask_sensitive(context, safe_mode),
-            "git_status": mask_sensitive(status, safe_mode),
-            "git_diff": mask_sensitive(diff, safe_mode)
+            "context": mask_sensitive(context, safe_mode, report),
+            "git_status": mask_sensitive(status, safe_mode, report),
+            "git_diff": mask_sensitive(diff, safe_mode, report)
         }, ensure_ascii=False)
         return system_prompt, user_prompt
 

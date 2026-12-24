@@ -47,7 +47,7 @@ def main():
     parser.add_argument("--temperature", "-temperature", type=float, default=0.2)
     parser.add_argument("--max-tokens", "-max-tokens", type=int, default=None)
     parser.add_argument("--context", default="")
-    parser.add_argument("--safe-mode", "-safe-mode", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--safe-mode", "-safe-mode", action=argparse.BooleanOptionalAction, default=None)
 
     args = parser.parse_args()
     if not 0 <= args.temperature <= 2:
@@ -80,19 +80,34 @@ def main():
 
         if any(line.startswith("??") for line in status.splitlines()):
             print("[WARN] 추적되지 않은 파일은 파일명만 수집됩니다.")
-
+        
         # 2. 안전 모드
+        masking_report = {}
+
         if args.safe_mode:
             print("[INFO] 안전 모드: ON")
-            print("[INFO] 민감정보 마스킹 적용")
         else:
             print("[INFO] 안전 모드: OFF")
             print("[WARN] 민감정보가 외부 서버에 전송될 수 있습니다.")
 
         # 3. 프롬프트 생성
         system_prompt, user_prompt = PromptBuilder().build(
-            args.command, status, diff, args.context, args.safe_mode
+            args.command, status, diff, args.context, args.safe_mode, masking_report
         )
+
+        # 실제 마스킹 결과 출력
+        if masking_report:
+            print("[INFO] 민감정보 마스킹 적용")
+            print("\n--- Masking Result ---")
+
+            for name, count in masking_report.items():
+                print(f"- {name}: {count}건")
+
+            print(f"총 마스킹 처리: {sum(masking_report.values())}건")
+            print("----------------------\n")
+
+        elif args.safe_mode:
+            print("[INFO] 마스킹 대상이 발견되지 않았습니다.")
 
         # 4. AI API 요청
         client = AIClient(args.model, args.temperature, args.max_tokens)
