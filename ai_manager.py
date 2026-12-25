@@ -129,17 +129,43 @@ class AIClient:
                 raise RuntimeError(
                     "응답이 중단되었습니다. --max-tokens 값을 늘려주세요."
                 )
+
+            # 응답 텍스트 추출
             text = "".join(
                 block["text"] for block in data["content"]
                 if block["type"] == "text"
+            ).strip()
+
+            # 빈 응답 확인
+            if not text:
+                raise RuntimeError("AI 응답 내용이 비어 있습니다.")
+
+            # Markdown JSON 코드 블록 제거
+            match = re.fullmatch(
+                r"```(?:json)?\s*(.*?)\s*```",
+                text,
+                flags=re.DOTALL | re.IGNORECASE
             )
 
+            if match:
+                text = match.group(1).strip()
+
+            # JSON 변환
             result = json.loads(text)
             if not isinstance(result, dict):
                 raise RuntimeError("AI 응답이 JSON 객체가 아닙니다.")
             return result
-        except (ValueError, KeyError, TypeError, AttributeError):
-                raise RuntimeError("AI 응답 형식이 올바르지 않습니다.")
+        
+        except json.JSONDecodeError as e:
+            raise RuntimeError(
+                f"AI 응답 JSON 변환 실패: {e.msg} "
+                f"({e.lineno}행, {e.colno}열)"
+            ) from e
+
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            raise RuntimeError(
+                f"AI 응답 구조 오류: {type(e).__name__}"
+            ) from e
 
 
 # AI 출력 검증 및 후처리

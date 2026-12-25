@@ -65,8 +65,13 @@ def mask_sensitive(text, enabled=True, report=None):
 
     # API Key, 비밀번호, 토큰 등의 값 마스킹
     def replace_secret(match):
-        name = match.group(2).upper()
-        record(f"{name} --> [REDACTED]", 1)
+        value = match.group(0)[len(match.group(1)):].strip().strip('"\'')
+
+        # 이미 마스킹된 값은 중복 집계하지 않음
+        if value != "[REDACTED]":
+            name = match.group(2).upper()
+            record(f"{name} --> [REDACTED]", 1)
+
         return match.group(1) + "[REDACTED]"
     
     text = re.sub(

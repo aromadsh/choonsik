@@ -76,7 +76,7 @@ def main():
         print(f"[INFO] Git status 수집 완료: {len(status.splitlines())}개 항목")
         print(f"[INFO] Git diff 수집 완료: {len(diff.splitlines())}줄")
         print("\n--- Changed Files ---")
-        print(mask_sensitive(status))
+        print(mask_sensitive(status, args.safe_mode))
 
         if any(line.startswith("??") for line in status.splitlines()):
             print("[WARN] 추적되지 않은 파일은 파일명만 수집됩니다.")
@@ -122,7 +122,7 @@ def main():
         return 0
 
     except (RuntimeError, OSError) as error:
-        print(f"[ERROR] {mask_sensitive(str(error))}")
+        print(f"[ERROR] {mask_sensitive(str(error), args.safe_mode)}")
         return 1
 
     finally:
