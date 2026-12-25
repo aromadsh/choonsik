@@ -26,6 +26,9 @@ class PromptBuilder:
                         커밋 메시지를 생성하세요.
                         - 제목은 한 줄로 작성하세요.
                         - 제목은 50자 이내를 권장하며 최대 72자입니다.
+                        - 제목은 Conventional Commits 규칙을 준수하세요.
+                        - feat, fix, docs, refactor, test, perf, chore 중 변경 목적에 적합한 접두사를 선택하세요.
+                        - 제목은 "접두사: 변경 내용" 형식으로 작성하세요.
                         - 본문은 핵심 변경 사항을 1~2개의 불릿으로 작성하세요.
                         응답 형식:
                         {
@@ -38,6 +41,9 @@ class PromptBuilder:
             instruction = """
                         Pull Request 초안을 생성하세요.
                         - 제목은 한 줄이며 최대 80자입니다.
+                        - 제목은 Conventional Commits 규칙을 준수하세요.
+                        - feat, fix, docs, refactor, test, perf, chore 중 변경 목적에 적합한 접두사를 선택하세요.
+                        - 제목은 "접두사: 변경 내용" 형식으로 작성하세요.
                         - Why, What, How to Test 항목을 작성하세요.
                         - 각 항목에는 최소 한 개의 불릿을 작성하세요.
                         응답 형식:
