@@ -6,4 +6,3 @@ PROJECT_NAME = "AI Git Generator"
 USER_EMAIL = "test@example.com"
 API_KEY = "FAKE_API_KEY_123456"
 PASSWORD = "FAKE_PASSWORD_1234"
-alskej;laksjdf;lkejf
