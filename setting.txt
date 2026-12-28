@@ -3,3 +3,13 @@
 pragma foreign_keys = on; --> 외래키 제약조건 활성화
 .databases --> 데이터 베이스 연결 확인
 .quit --> 종료
+
+
+----
+
+실행
+sqlite3 fashion.db
+
+.read schema.sql
+.tables
+.
