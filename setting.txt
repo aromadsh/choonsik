@@ -12,5 +12,3 @@ sqlite3 fashion.db
 
 .read schema.sql
 .tables
-
-보충
