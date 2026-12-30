@@ -6,3 +6,6 @@ PROJECT_NAME = "AI Git Generator"
 USER_EMAIL = "test@example.com"
 API_KEY = "FAKE_API_KEY_123456"
 PASSWORD = "FAKE_PASSWORD_1234"
+
+보충
+python3 -c "import zlib, sys; sys.stdout.buffer.write(zlib.decompress(open('93cc13f9ad29328042aa3630f2f15c54abdaf1', 'rb').read()).replace(b'\x00', b'\n---\n', 1))"
