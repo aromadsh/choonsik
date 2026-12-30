@@ -1,5 +1,5 @@
 .headers on --> 조회 결과에 컬럼명 표시
-.mode column --> 조회 결과를 표 형태로 출력
+.mode column --> 조회 결과를 표 형태로 출력 (box)
 pragma foreign_keys = on; --> 외래키 제약조건 활성화
 .databases --> 데이터 베이스 연결 확인
 .quit --> 종료
