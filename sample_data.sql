@@ -48,6 +48,8 @@ INSERT INTO sessions (
     (13, 1, 1797123600, '2026-12-13 10:00:00', 'instagram', 'paid_social', 'winter_sale', 'mobile'),
     (14, 5, 1797224400, '2026-12-14 14:00:00', 'google', 'organic', NULL, 'mobile');
 
+-- INSERT INTO events (session_id,event_name,event_timestamp) VALUES (999999,'page_view','2026-12-15 10:00:00');
+
 
 -- 3. 이벤트 정보 (64행)
 
