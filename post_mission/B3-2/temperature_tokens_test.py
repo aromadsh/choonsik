@@ -10,7 +10,7 @@ API_KEY = os.getenv("OPEN_AI_API_KEY")
 API_URL = "https://copa.codyssey.kr/v1/chat/completions"
 
 TEMPERATURE = 2.0
-MAX_TOKENS = 50
+MAX_TOKENS = 10
 
 PROMPT = "아메리카노 광고 카피 1줄 설명 없이 작성해 줘."
 
