@@ -171,10 +171,10 @@ ga4-fashion-db/
 
 ```mermaid
 erDiagram
-    users ||--o{ sessions : "user_id"
-    sessions ||--o{ events : "session_id"
-    events ||--o{ event_items : "event_id"
-    products ||--o{ event_items : "product_id"
+    users ||..o{ sessions : "user_id"
+    sessions ||..o{ events : "session_id"
+    events ||..o{ event_items : "event_id"
+    products ||..o{ event_items : "product_id"
 
     users {
         INTEGER user_id PK
